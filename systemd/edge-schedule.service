@@ -1,8 +1,11 @@
 [Unit]
-Description=Refresh the Edge Dash calendar schedule (ICS -> schedule.json)
+Description=Refresh the Edge Dash calendar schedule and weather (ICS -> schedule.json, Open-Meteo -> weather.json)
 After=network-online.target
 
+# Weather first and "-"-prefixed: a failed weather fetch must not stop the calendar
+# fetch, and the calendar menu treats a new schedule.json as "refresh finished".
 [Service]
 Type=oneshot
 WorkingDirectory=@DIR@
+ExecStart=-@UV@ run --script @DIR@/fetch_weather.py
 ExecStart=@UV@ run --script @DIR@/fetch_schedule.py

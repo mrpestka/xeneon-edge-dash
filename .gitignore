@@ -5,3 +5,5 @@ schedule.json
 __pycache__/
 .venv/
 .refresh-request
+weather.json
+weather.tmp

@@ -31,7 +31,7 @@
       <span id="secs">--</span>
     </div>
     <div id="date"></div>
-    <div id="sub"></div>
+    <div id="sub"><span id="subtext"></span><div id="wx"></div></div>
   </section>
 
   <aside id="sched" aria-hidden="true">
@@ -62,10 +62,21 @@
   <div id="corner-bl" aria-hidden="true"></div>
   <div id="calmenu" class="overlay" aria-hidden="true">
     <div class="box">
-      <div class="head"><span class="title">Calendars</span><button class="close" type="button">Close</button></div>
+      <div class="head"><span class="title">Calendars &amp; weather</span><button class="close" type="button">Close</button></div>
       <div class="status"></div>
       <div class="list"></div>
+      <div class="wxrow"><span class="lbl">Weather</span><span class="wxloc"></span><button class="setzip" type="button">Set ZIP</button></div>
       <div class="foot"><button class="refresh" type="button">Refresh calendars</button><span class="hint"></span></div>
+      <div class="keypad">
+        <div class="zipline"><span class="lbl">ZIP code</span><span class="zip"></span></div>
+        <div class="keys">
+          <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+          <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+          <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+          <button type="button" data-k="del">⌫</button><button type="button" data-k="0">0</button><button type="button" data-k="cancel">Cancel</button>
+        </div>
+        <button class="savezip" type="button" disabled>Save</button>
+      </div>
     </div>
   </div>
 
@@ -81,6 +92,7 @@
   const RETURN_TO_TODAY_MS = 90 * 1000;       // after swiping away, snap back to the current month once idle this long
   const STALE_AFTER_MIN = 35;                 // calendar menu flags data older than this (the timer runs every 15)
   const REFRESH_TIMEOUT_MS = 120 * 1000;      // give up waiting for a menu-requested fetch after this long
+  const WEATHER_STALE_MIN = 90;               // hide the weather row when weather.json is older than this
 
   const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const DOW_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -201,7 +213,7 @@
     $("secs").textContent = pad(now.getSeconds());
     document.querySelector("#time .colon").classList.toggle("off", now.getMilliseconds() >= 500);
     $("date").innerHTML = `<b>${DOW_LONG[now.getDay()]}</b>, ${now.getDate()} ${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
-    $("sub").textContent = `WEEK ${pad(isoWeek(now))}  ·  DAY ${dayOfYear(now)}  ·  ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
+    $("subtext").textContent = `WEEK ${pad(isoWeek(now))}  ·  DAY ${dayOfYear(now)}  ·  ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
     renderCalendar(now);
     setTimeout(tick, 500 - (now.getMilliseconds() % 500));
   }
@@ -397,6 +409,51 @@
   applyTheme(THEME);
   if (PARAMS.get("picker")) setTimeout(openPicker, 1500);   // ?picker=1 opens it on load (screenshots)
 
+  // ---- weather (written by fetch_weather.py; location set from the calendar menu) ----
+  let weather = null;
+  const WMO = [                                // [max code, label, icon]
+    [0, "Clear", "clear"], [2, "Partly cloudy", "partly"], [3, "Overcast", "cloud"], [48, "Fog", "fog"],
+    [55, "Drizzle", "rain"], [57, "Freezing drizzle", "rain"], [65, "Rain", "rain"], [67, "Freezing rain", "rain"],
+    [77, "Snow", "snow"], [82, "Showers", "rain"], [86, "Snow showers", "snow"], [99, "Thunderstorms", "storm"],
+  ];
+  const wmo = code => WMO.find(w => code <= w[0]) || [99, "—", "cloud"];
+  const ICON_PATHS = {                         // 24×24 line icons, drawn in currentColor so every theme tints them
+    sun: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
+    moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+    cloud: '<path d="M7 18h10.5a4 4 0 0 0 .4-8A6 6 0 0 0 6.3 11.5 3.3 3.3 0 0 0 7 18z"/>',
+    partly: '<path d="M8 3v1.5M3.5 8H2M4.3 4.3l1 1M12.2 5.3l1-1"/><path d="M5.5 10.5A3.5 3.5 0 0 1 11.6 6.8"/><path d="M9 20h9a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.3A2.9 2.9 0 0 0 9 20z"/>',
+    fog: '<path d="M4 9h16M2 13h20M5 17h14"/>',
+    rain: '<path d="M7 15h10.5a4 4 0 0 0 .4-8A6 6 0 0 0 6.3 8.5 3.3 3.3 0 0 0 7 15z"/><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
+    snow: '<path d="M7 15h10.5a4 4 0 0 0 .4-8A6 6 0 0 0 6.3 8.5 3.3 3.3 0 0 0 7 15z"/><path d="M8 19h.01M12 19h.01M16 19h.01M10 22h.01M14 22h.01"/>',
+    storm: '<path d="M7 15h10.5a4 4 0 0 0 .4-8A6 6 0 0 0 6.3 8.5 3.3 3.3 0 0 0 7 15z"/><path d="M12.5 15l-2 3.5h3l-2 3.5"/>',
+  };
+  const wxIcon = (code, isDay) => {
+    let k = wmo(code)[2];
+    if (k === "clear") k = isDay ? "sun" : "moon";
+    return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[k]}</svg>`;
+  };
+  const deg = v => `${Math.round(v)}°`;
+  const weatherAgeMin = () => weather && weather.generated ? (Date.now() - new Date(weather.generated)) / 60000 : Infinity;
+
+  function renderWeather() {
+    const el = $("wx");
+    if (!weather || weather.error || !weather.current || weatherAgeMin() > WEATHER_STALE_MIN) {
+      el.classList.remove("show");
+      return;
+    }
+    const c = weather.current, t = weather.today;
+    el.innerHTML = `${wxIcon(c.code, c.isDay)}<span class="now">${deg(c.temp)}</span>` +
+      `<span class="cond">${esc(wmo(c.code)[1])}</span>` +
+      `<span class="rest">H ${deg(t.hi)}  L ${deg(t.lo)}${t.pop ? `  ·  ${t.pop}% rain` : ""}</span>`;
+    el.classList.add("show");
+  }
+  function loadWeather(done) {
+    getLocal("weather.json", text => {
+      try { weather = JSON.parse(text); } catch (_) { weather = null; }
+      renderWeather(); done && done();
+    }, () => { weather = null; renderWeather(); done && done(); });
+  }
+
   // ---- calendar menu: tap the hidden bottom-left corner ----
   // "Refresh calendars" logs a marker that kiosk.qml turns into a write to .refresh-request;
   // edge-schedule.path then runs the fetcher. We poll schedule.json until "generated" moves.
@@ -440,6 +497,12 @@
       list.appendChild(row);
     }
     if (!list.children.length) list.innerHTML = `<div class="cal"><span class="nm">No calendars configured</span></div>`;
+    const wxloc = calmenu.querySelector(".wxloc");
+    if (!weather || weather.error === "no-location") wxloc.textContent = "no ZIP set";
+    else if (weather.error) wxloc.textContent = weather.error;
+    else wxloc.textContent = `${weather.place} ${weather.zip}  ·  ${deg(weather.current.temp)}${weather.units}  ·  ` +
+      `updated ${fmtStamp(weather.generated)}` + (weatherAgeMin() > WEATHER_STALE_MIN ? "  ·  overdue" : "");
+    wxloc.classList.toggle("stale", !weather || !!weather.error || weatherAgeMin() > WEATHER_STALE_MIN);
     const btn = calmenu.querySelector(".refresh");
     btn.disabled = !!refreshing;
     btn.textContent = refreshing ? "Refreshing…" : "Refresh calendars";
@@ -453,17 +516,18 @@
     calmenu.classList.add("show");
     armCalMenuTimeout();
   }
-  function closeCalMenu() { calmenu.classList.remove("show"); clearTimeout(calmenuTimer); }
+  function closeKeypad() { calmenu.classList.remove("editing"); calmenu.querySelector(".title").textContent = "Calendars & weather"; }
+  function closeCalMenu() { calmenu.classList.remove("show"); closeKeypad(); clearTimeout(calmenuTimer); }
   function armCalMenuTimeout() { clearTimeout(calmenuTimer); calmenuTimer = setTimeout(closeCalMenu, 30000); }
 
-  function refreshCalendars() {
+  function refreshCalendars(firstHint, requested) {   // requested: kiosk.qml already asked (ZIP save)
     if (refreshing) return;
     refreshing = { since: Date.now(), before: schedule.generated, poll: null };
-    console.info("edge-dash:refresh-calendars");             // kiosk.qml listens for this exact line
-    calHint("Fetching feeds…");
+    if (!requested) console.info("edge-dash:refresh-calendars"); // kiosk.qml listens for this exact line
+    calHint(firstHint || "Fetching feeds…");
     renderCalMenu();
     const finish = msg => { clearInterval(refreshing.poll); refreshing = null; calHint(msg); renderCalMenu(); };
-    refreshing.poll = setInterval(() => loadSchedule(() => {
+    refreshing.poll = setInterval(() => loadWeather(() => loadSchedule(() => {
       if (!refreshing) return;
       if (schedule.generated && schedule.generated !== refreshing.before) {
         const bad = (schedule.errors || []).length;
@@ -471,12 +535,42 @@
       } else if (Date.now() - refreshing.since > REFRESH_TIMEOUT_MS) {
         finish("No new data. Check: journalctl --user -u edge-schedule");
       } else if (calmenu.classList.contains("show")) renderCalMenu();
-    }), 2000);
+    })), 2000);
+  }
+
+  // ZIP keypad: the panel has no keyboard. Save logs a marker that kiosk.qml turns into a
+  // write to ~/.config/edge-dash/weather-zip followed by a refresh.
+  let zipDraft = "";
+  function renderZip() {
+    calmenu.querySelector(".zip").textContent = zipDraft.padEnd(5, "_").split("").join(" ");
+    calmenu.querySelector(".savezip").disabled = zipDraft.length !== 5;
+  }
+  function openKeypad() {
+    zipDraft = weather && /^\d{5}$/.test(weather.zip || "") ? weather.zip : "";
+    renderZip();
+    calmenu.classList.add("editing");
+    calmenu.querySelector(".title").textContent = "Weather location";
+  }
+  function keypadKey(k) {
+    if (k === "cancel") return closeKeypad();
+    if (k === "del") zipDraft = zipDraft.slice(0, -1);
+    else if (zipDraft.length < 5) zipDraft += k;
+    renderZip();
+  }
+  function saveZip() {
+    if (!/^\d{5}$/.test(zipDraft) || refreshing) return;
+    console.info("edge-dash:set-zip:" + zipDraft);            // kiosk.qml writes it, then requests a refresh
+    closeKeypad();
+    refreshCalendars(`Saving ZIP ${zipDraft}…`, true);
   }
 
   bindCorner($("corner-bl"), openCalMenu);
   calmenu.addEventListener("click", e => {
     armCalMenuTimeout();
+    const key = e.target.closest(".keys button");
+    if (key) return keypadKey(key.dataset.k);
+    if (e.target.closest(".savezip")) return saveZip();
+    if (e.target.closest(".setzip")) return openKeypad();
     if (e.target.closest(".refresh")) return refreshCalendars();
     if (e.target.closest(".close") || e.target === calmenu) closeCalMenu();
   });
@@ -512,7 +606,8 @@
 
   tick();
   loadSchedule();
-  setInterval(loadSchedule, SCHEDULE_REFRESH_MS);
+  loadWeather();
+  setInterval(() => { loadSchedule(); loadWeather(); }, SCHEDULE_REFRESH_MS);
 
   // QtWebEngine's V8 (up to 6.11) never collects garbage on its own, so renderer memory
   // grows with every repaint until the heap limit kills it (QTBUG-150024). The kiosk

@@ -69,7 +69,17 @@ body.holding #scene, body.holding #particles { opacity: var(--scene-dim); }
 #secs { font-size: 96px; font-weight: 300; color: var(--accent-2); margin-left: 28px; font-variant-numeric: tabular-nums; }
 #date { margin-top: 44px; font-size: 56px; font-weight: 400; color: var(--text-2); letter-spacing: 0.01em; }
 #date b { color: var(--accent); font-weight: 500; }
-#sub { margin-top: 10px; font-size: 32px; color: var(--muted); letter-spacing: 0.04em
+#sub { margin-top: 10px; font-size: 32px; color: var(--muted); letter-spacing: 0.04em; position: relative; }
+/* Weather hangs below the Week line without taking flow space, so the clock does not move
+   when it appears or hides. Flip the alignment with --wx-align (flex-start | flex-end). */
+#wx { position: absolute; left: 0; right: 0; top: calc(100% + 14px); display: none; align-items: center;
+  justify-content: var(--wx-align, flex-start); gap: 16px; white-space: nowrap;
+  font-size: 34px; letter-spacing: 0.02em; color: var(--text-2); font-variant-numeric: tabular-nums;
+  text-shadow: var(--wx-shadow, 0 0 6px var(--bg), 0 0 14px var(--bg)); }
+#wx.show { display: flex; }
+#wx .ico { width: 44px; height: 44px; color: var(--accent); flex: none; filter: drop-shadow(0 0 6px var(--bg)); }
+#wx .now { color: var(--text); font-weight: 500; }
+#wx .rest { color: var(--muted); }
 
 /* ---- calendar ---- */
 #cal { display: flex; flex-direction: column; padding: 30px 48px 30px 20px; }
@@ -182,3 +192,17 @@ body.holding #clock { opacity: 0; }   /* the panel's right edge fades, so hide t
 #calmenu .cal.bad .st { color: var(--accent); }
 #calmenu .foot { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
 #calmenu .hint { font-size: 22px; color: var(--muted); letter-spacing: .04em; text-align: right; }
+
+/* weather line + ZIP keypad inside the calendar menu */
+#calmenu .wxrow { display: grid; grid-template-columns: auto 1fr auto; column-gap: 20px; align-items: center; }
+#calmenu .lbl { font-size: 22px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+#calmenu .wxloc { font-size: 28px; color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#calmenu .wxloc.stale { color: var(--accent); }
+#calmenu .keypad { display: none; flex-direction: column; align-items: center; gap: 18px; }
+#calmenu.editing .keypad { display: flex; }
+#calmenu.editing .status, #calmenu.editing .list, #calmenu.editing .wxrow, #calmenu.editing .foot { display: none; }
+#calmenu .zipline { display: flex; align-items: baseline; gap: 26px; }
+#calmenu .zip { font-size: 48px; letter-spacing: .1em; color: var(--text); font-variant-numeric: tabular-nums; }
+#calmenu .keys { display: grid; grid-template-columns: repeat(3, 150px); gap: 12px; }
+#calmenu .keys button { font-size: 32px; padding: 10px 0; }
+#calmenu .savezip { width: 474px; border-color: var(--accent); }

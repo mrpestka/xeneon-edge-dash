@@ -22,6 +22,9 @@ and drifting petals.
 - **Calendar feeds**: a small fetcher merges ICS feeds into `schedule.json` every
   15 minutes. Days with events get a dot per calendar; **hold a day** and the clock
   side swaps to that day's agenda, release to go back.
+- **Weather** under the week line: current temperature and conditions, today's high/low
+  and chance of rain, from [Open-Meteo](https://open-meteo.com/) (no API key). Set the ZIP
+  code on the panel itself (see *Calendar & weather menu*).
 - **Kiosk**: a fullscreen QtWebEngine window that pins itself to the Edge's output and
   re-pins on hotplug. No browser profile, no Electron, no build step.
 
@@ -75,12 +78,26 @@ and refresh:
 systemctl --user start edge-schedule && journalctl --user -u edge-schedule -n 5
 ```
 
-Or tap the panel's **bottom-left corner** (another invisible 260×220 px touchpoint) for
-the calendar menu: when the feeds were last fetched (flagged *overdue* past 35 minutes),
-each calendar with its fetch status, and **Refresh calendars**, which runs the fetcher
-right away and shows the result. The page can't start processes, so the button logs a
-marker that `kiosk.qml` turns into a write to `.refresh-request`; `edge-schedule.path`
-watches that file and starts `edge-schedule.service`.
+### Calendar & weather menu
+
+Tap the panel's **bottom-left corner** (another invisible 260×220 px touchpoint):
+
+- when the feeds were last fetched (flagged *overdue* past 35 minutes) and each
+  calendar's fetch status;
+- the weather location, with **Set ZIP**: an on-screen keypad for a 5-digit US ZIP code;
+- **Refresh calendars**, which fetches feeds and weather right away and shows the result.
+
+The page can't start processes or write files, so these buttons log a marker that
+`kiosk.qml` turns into a file write: the ZIP goes to `~/.config/edge-dash/weather-zip`,
+and a refresh touches `.refresh-request`, which `edge-schedule.path` watches to start
+`edge-schedule.service`. You can also set the ZIP by hand:
+`echo 90210 > ~/.config/edge-dash/weather-zip`.
+
+Weather privacy: the ZIP is sent to Open-Meteo's geocoder, which resolves it to its
+town; only those town-level coordinates (2 decimals) go to the forecast API. With no ZIP
+set, no weather request is made and the row stays hidden. Units default to °F; set
+`[weather] units = "celsius"` in `calendars.toml` to change them. The row hides itself
+when the data is more than 90 minutes old.
 
 `calendars.example.toml` explains where each provider hides its ICS link. Those links
 are bearer tokens, so the file is created owner-only and lives outside the repo.
@@ -116,7 +133,7 @@ journalctl --user -u edge-dash -u edge-schedule -f
 Keys while the kiosk has focus: `Esc` quit, `F5` reload, `F12` screenshot.
 Touch: hold a day for its agenda; swipe left/right to change month (tap **Today** to
 jump back); tap the top-left corner for the theme picker, the bottom-left corner for the
-calendar menu (last update, refresh now).
+calendar & weather menu (last update, weather ZIP, refresh now).
 QtWebEngine up to 6.11.2 never garbage-collects its renderer, so memory grows with every
 repaint until the process dies ([QTBUG-150024](https://bugreports.qt.io/browse/QTBUG-150024),
 fixed upstream). The launcher exposes V8's collector and the page runs it every 30 seconds,
@@ -134,6 +151,8 @@ relaunches it. A crashed renderer is reloaded on the spot.
 | Week start, min. weeks, previous-month padding, refresh interval | the `settings` block at the top of the script in `index.html` |
 | Which screen | `./install.sh --output=NAME`, or any 2560×720 screen by default |
 | Feed range / timezone | `past_days`, `future_days`, `timezone` in `calendars.toml` |
+| Weather location / units | ZIP from the panel menu; `[weather] units` in `calendars.toml` |
+| Weather row alignment | `--wx-align: flex-end` in a theme's `:root` to right-align it |
 
 ## Layout
 
@@ -148,6 +167,7 @@ THEMES.md              how to write a theme
 kiosk.qml              fullscreen QtWebEngine window pinned to the Edge
 edge-dash.sh           launcher (qml6)
 fetch_schedule.py      ICS feeds -> schedule.json (uv script, deps inline)
+fetch_weather.py       Open-Meteo -> weather.json (stdlib only)
 systemd/*.service|timer|path  templates rendered by install.sh
 install.sh             install / --uninstall
 calendars.example.toml feed config template

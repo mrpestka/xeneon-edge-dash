@@ -29,3 +29,8 @@ color = "#7fbbe9"
 name = "US Holidays"
 url = "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics"
 color = "#3f9d5a"
+
+# Weather under the clock (Open-Meteo, no key). The location is a US ZIP code set from the
+# panel's bottom-left menu, stored in ~/.config/edge-dash/weather-zip.
+# [weather]
+# units = "fahrenheit"            # or "celsius"

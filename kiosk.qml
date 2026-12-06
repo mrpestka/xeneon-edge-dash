@@ -1,4 +1,5 @@
 import QtQuick
+import QtCore
 import QtQuick.Window
 import QtWebEngine
 
@@ -89,6 +90,7 @@ Window {
         onContextMenuRequested: function(request) { request.accepted = true }
         onJavaScriptConsoleMessage: function(level, message, line, source) {
             if (message === "edge-dash:refresh-calendars") { win.requestRefresh(); return }
+            if (message.indexOf("edge-dash:set-zip:") === 0) { win.setZip(message.substring(18)); return }
             console.warn("page:", message, "(" + source.split("/").pop() + ":" + line + ")")
         }
         onLoadingChanged: function(info) {
@@ -124,6 +126,13 @@ Window {
     }
     function requestRefresh() {
         writeFile(Qt.resolvedUrl(".refresh-request"), new Date().toISOString() + "\n", "calendar refresh requested")
+    }
+    // The weather ZIP lives in ~/.config/edge-dash/weather-zip (outside the repo); the
+    // page's keypad sends it here. Only exactly five digits are ever written.
+    function setZip(zip) {
+        if (!/^[0-9]{5}$/.test(zip)) { console.warn("edge-dash: ignored invalid ZIP"); return }
+        var dir = StandardPaths.writableLocation(StandardPaths.GenericConfigLocation)
+        writeFile(dir + "/edge-dash/weather-zip", zip + "\n", "weather ZIP set", requestRefresh)
     }
 
     Shortcut { sequence: "Escape"; onActivated: Qt.quit() }

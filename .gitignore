@@ -4,3 +4,4 @@ schedule.json
 /shot-*.png
 __pycache__/
 .venv/
+.refresh-request

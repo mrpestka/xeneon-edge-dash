@@ -58,6 +58,17 @@
     </div>
   </div>
 
+  <!-- hidden touchpoint (bottom-left corner) opens the calendar menu -->
+  <div id="corner-bl" aria-hidden="true"></div>
+  <div id="calmenu" class="overlay" aria-hidden="true">
+    <div class="box">
+      <div class="head"><span class="title">Calendars</span><button class="close" type="button">Close</button></div>
+      <div class="status"></div>
+      <div class="list"></div>
+      <div class="foot"><button class="refresh" type="button">Refresh calendars</button><span class="hint"></span></div>
+    </div>
+  </div>
+
 <script>
   // ---- settings ----
   const WEEK_START = 0;                       // 0 = Sunday, 1 = Monday
@@ -68,6 +79,8 @@
   const SWIPE_PX = 70;                        // horizontal travel that counts as a month swipe
   const HOLD_DELAY_MS = 140;                  // press this long before a day's agenda opens (lets a swipe start cleanly)
   const RETURN_TO_TODAY_MS = 90 * 1000;       // after swiping away, snap back to the current month once idle this long
+  const STALE_AFTER_MIN = 35;                 // calendar menu flags data older than this (the timer runs every 15)
+  const REFRESH_TIMEOUT_MS = 120 * 1000;      // give up waiting for a menu-requested fetch after this long
 
   const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const DOW_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -101,11 +114,12 @@
 
   // ---- schedule data (written by fetch_schedule.py) ----
   let schedule = { days: {}, calendars: [], generated: null };
-  function loadSchedule() {
+  function loadSchedule(done) {
     getLocal("schedule.json", text => {
       try { schedule = JSON.parse(text); renderedFor = null; renderCalendar(new Date()); }
       catch (e) { console.warn("schedule.json unreadable", e); }
-    }, () => console.warn("schedule.json not found yet"));
+      done && done();
+    }, () => { console.warn("schedule.json not found yet"); done && done(); });
   }
 
   // ---- calendar ----
@@ -335,26 +349,31 @@
   function closePicker() { picker.classList.remove("show"); clearTimeout(pickerTimer); }
   function armPickerTimeout() { clearTimeout(pickerTimer); pickerTimer = setTimeout(closePicker, 20000); }
 
-  // a tap on the corner opens it. Touch may arrive as pointer events or as a synthesised
-  // click depending on the input path, so accept either (de-duplicated with a short guard).
-  const corner = $("corner");
-  let cornerDown = null, lastOpen = 0;
-  const tapped = e => {
-    if (Date.now() - lastOpen < 600) return;
-    lastOpen = Date.now();
-    const ring = document.createElement("i");           // brief ripple so a hidden control still acknowledges the tap
-    ring.className = "tapring"; ring.style.left = (e.clientX || 60) + "px"; ring.style.top = (e.clientY || 60) + "px";
-    document.body.appendChild(ring); setTimeout(() => ring.remove(), 700);
-    openPicker();
-  };
-  corner.addEventListener("pointerdown", e => { cornerDown = [e.clientX, e.clientY]; e.preventDefault(); });
-  corner.addEventListener("pointerup", e => {
-    if (cornerDown && Math.hypot(e.clientX - cornerDown[0], e.clientY - cornerDown[1]) < 40) tapped(e);
-    cornerDown = null;
-  });
-  corner.addEventListener("pointercancel", () => { cornerDown = null; });
-  corner.addEventListener("click", tapped);
-  corner.addEventListener("touchend", e => { e.preventDefault(); const t = e.changedTouches[0]; tapped({ clientX: t.clientX, clientY: t.clientY }); }, { passive: false });
+  // A tap on a hidden corner opens its overlay. Touch may arrive as pointer events or as a
+  // synthesised click depending on the input path, so accept either (de-duplicated with a
+  // short guard).
+  function bindCorner(corner, open) {
+    let down = null, lastOpen = 0;
+    const tapped = e => {
+      if (Date.now() - lastOpen < 600) return;
+      lastOpen = Date.now();
+      const r = corner.getBoundingClientRect();
+      const ring = document.createElement("i");         // brief ripple so a hidden control still acknowledges the tap
+      ring.className = "tapring";
+      ring.style.left = (e.clientX || r.left + r.width / 2) + "px"; ring.style.top = (e.clientY || r.top + r.height / 2) + "px";
+      document.body.appendChild(ring); setTimeout(() => ring.remove(), 700);
+      open();
+    };
+    corner.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; e.preventDefault(); });
+    corner.addEventListener("pointerup", e => {
+      if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 40) tapped(e);
+      down = null;
+    });
+    corner.addEventListener("pointercancel", () => { down = null; });
+    corner.addEventListener("click", tapped);
+    corner.addEventListener("touchend", e => { e.preventDefault(); const t = e.changedTouches[0]; tapped({ clientX: t.clientX, clientY: t.clientY }); }, { passive: false });
+  }
+  bindCorner($("corner"), () => { closeCalMenu(); openPicker(); });
   picker.addEventListener("click", e => {
     armPickerTimeout();
     const tb = e.target.closest(".tb");
@@ -377,6 +396,91 @@
 
   applyTheme(THEME);
   if (PARAMS.get("picker")) setTimeout(openPicker, 1500);   // ?picker=1 opens it on load (screenshots)
+
+  // ---- calendar menu: tap the hidden bottom-left corner ----
+  // "Refresh calendars" logs a marker that kiosk.qml turns into a write to .refresh-request;
+  // edge-schedule.path then runs the fetcher. We poll schedule.json until "generated" moves.
+  const calmenu = $("calmenu");
+  let calmenuTimer = null, refreshing = null;   // refreshing = { since, before, poll }
+
+  const fmtStamp = iso => {
+    const d = new Date(iso);
+    if (isNaN(d)) return iso;
+    const t = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return sameDay(d, new Date()) ? `today ${t}` : `${DOW[d.getDay()]} ${d.getDate()} ${MON_SHORT[d.getMonth()]} ${t}`;
+  };
+  const ago = iso => {
+    const min = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (isNaN(min)) return "";
+    if (min < 1) return "just now";
+    if (min < 90) return `${min} min ago`;
+    if (min < 48 * 60) return `${Math.round(min / 60)} h ago`;
+    return `${Math.round(min / 1440)} days ago`;
+  };
+
+  function renderCalMenu() {
+    const status = calmenu.querySelector(".status");
+    if (schedule.generated) {
+      const stale = (Date.now() - new Date(schedule.generated)) / 60000 > STALE_AFTER_MIN;
+      status.className = "status" + (stale ? " stale" : "");
+      status.textContent = `Updated ${fmtStamp(schedule.generated)}  ·  ${ago(schedule.generated)}` + (stale ? "  ·  overdue" : "");
+    } else {
+      status.className = "status stale";
+      status.textContent = schedule.error || "No schedule data yet";
+    }
+    const list = calmenu.querySelector(".list");
+    list.innerHTML = "";
+    const errors = schedule.errors || [];
+    for (const c of schedule.calendars || []) {
+      const err = errors.find(e => e.startsWith(c.name + ": "));
+      const row = document.createElement("div");
+      row.className = "cal" + (err ? " bad" : "");
+      row.innerHTML = `<i style="background:${esc(c.color)}"></i><span class="nm">${esc(c.name)}</span>` +
+                      `<span class="st">${err ? "fetch failed" : "ok"}</span>`;
+      list.appendChild(row);
+    }
+    if (!list.children.length) list.innerHTML = `<div class="cal"><span class="nm">No calendars configured</span></div>`;
+    const btn = calmenu.querySelector(".refresh");
+    btn.disabled = !!refreshing;
+    btn.textContent = refreshing ? "Refreshing…" : "Refresh calendars";
+  }
+  function calHint(text) { calmenu.querySelector(".hint").textContent = text; }
+
+  function openCalMenu() {
+    closePicker();
+    if (!refreshing) calHint("");
+    renderCalMenu();
+    calmenu.classList.add("show");
+    armCalMenuTimeout();
+  }
+  function closeCalMenu() { calmenu.classList.remove("show"); clearTimeout(calmenuTimer); }
+  function armCalMenuTimeout() { clearTimeout(calmenuTimer); calmenuTimer = setTimeout(closeCalMenu, 30000); }
+
+  function refreshCalendars() {
+    if (refreshing) return;
+    refreshing = { since: Date.now(), before: schedule.generated, poll: null };
+    console.info("edge-dash:refresh-calendars");             // kiosk.qml listens for this exact line
+    calHint("Fetching feeds…");
+    renderCalMenu();
+    const finish = msg => { clearInterval(refreshing.poll); refreshing = null; calHint(msg); renderCalMenu(); };
+    refreshing.poll = setInterval(() => loadSchedule(() => {
+      if (!refreshing) return;
+      if (schedule.generated && schedule.generated !== refreshing.before) {
+        const bad = (schedule.errors || []).length;
+        finish(bad ? `Done, ${bad} feed${bad === 1 ? "" : "s"} failed` : "Done");
+      } else if (Date.now() - refreshing.since > REFRESH_TIMEOUT_MS) {
+        finish("No new data. Check: journalctl --user -u edge-schedule");
+      } else if (calmenu.classList.contains("show")) renderCalMenu();
+    }), 2000);
+  }
+
+  bindCorner($("corner-bl"), openCalMenu);
+  calmenu.addEventListener("click", e => {
+    armCalMenuTimeout();
+    if (e.target.closest(".refresh")) return refreshCalendars();
+    if (e.target.closest(".close") || e.target === calmenu) closeCalMenu();
+  });
+  if (PARAMS.get("calmenu")) setTimeout(openCalMenu, 1500); // ?calmenu=1 opens it on load (screenshots)
 
   const rnd = (a, b) => a + Math.random() * (b - a);
   function spawnParticles(p) {

@@ -30,8 +30,8 @@ warn() { printf '\033[1;33m!\033[0m %s\n' "$*" >&2; }
 need() { command -v "$1" >/dev/null 2>&1 || { warn "missing: $1 ($2)"; MISSING=1; }; }
 
 if (( UNINSTALL )); then
-  systemctl --user disable --now edge-dash.service edge-schedule.timer 2>/dev/null || true
-  rm -f "$UNIT_DIR"/edge-dash.service "$UNIT_DIR"/edge-schedule.service "$UNIT_DIR"/edge-schedule.timer
+  systemctl --user disable --now edge-dash.service edge-schedule.timer edge-schedule.path 2>/dev/null || true
+  rm -f "$UNIT_DIR"/edge-dash.service "$UNIT_DIR"/edge-schedule.service "$UNIT_DIR"/edge-schedule.timer "$UNIT_DIR"/edge-schedule.path
   systemctl --user daemon-reload
   if command -v kwriteconfig6 >/dev/null; then
     kwriteconfig6 --file kwinrulesrc --group edge-dash --key title --delete 2>/dev/null || true
@@ -61,7 +61,7 @@ fi
 # ---- systemd user units --------------------------------------------------------
 mkdir -p "$UNIT_DIR"
 KIOSK_ARGS=""; [[ -n "$OUTPUT" ]] && KIOSK_ARGS+=" --output=$OUTPUT"; [[ -n "$THEME" ]] && KIOSK_ARGS+=" --theme=$THEME"
-for u in edge-dash.service edge-schedule.service edge-schedule.timer; do
+for u in edge-dash.service edge-schedule.service edge-schedule.timer edge-schedule.path; do
   rm -f "$UNIT_DIR/$u"   # may be a symlink from an older install; never write through it
   sed -e "s|@DIR@|$DIR|g" -e "s|@UV@|$(command -v uv)|g" -e "s|@KIOSK_ARGS@|$KIOSK_ARGS|g" \
       "$DIR/systemd/$u" > "$UNIT_DIR/$u"
@@ -106,9 +106,10 @@ if [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] && command -v kwriteconfig6 >/dev/n
 fi
 
 # ---- go ------------------------------------------------------------------------
-systemctl --user enable edge-dash.service edge-schedule.timer >/dev/null
+systemctl --user enable edge-dash.service edge-schedule.timer edge-schedule.path >/dev/null
 if (( START )); then
   systemctl --user start edge-schedule.service || warn "schedule refresh failed (no URLs yet?) — see: journalctl --user -u edge-schedule"
+  systemctl --user restart edge-schedule.timer edge-schedule.path   # pick up a changed schedule
   systemctl --user restart edge-dash.service
   say "running. logs: journalctl --user -u edge-dash -u edge-schedule -f"
 else

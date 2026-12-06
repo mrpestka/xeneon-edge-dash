@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the Edge Dash schedule when the panel asks (hidden bottom-left menu)
+
+# kiosk.qml writes this file when "Refresh calendars" is tapped; any write starts
+# edge-schedule.service.
+[Path]
+PathChanged=@DIR@/.refresh-request
+
+[Install]
+WantedBy=default.target

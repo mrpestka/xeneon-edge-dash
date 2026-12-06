@@ -4,10 +4,11 @@ import QtWebEngine
 
 // Fullscreen kiosk window for a Corsair Xeneon Edge (2560x720) or any secondary panel.
 //
-//   qml6 kiosk.qml -- [--output=DP-4] [--theme=tokyo] [--set-theme=NAME|default] [--hold=YYYY-MM-DD] [--picker] [--shot] [--restart-hours=24]
+//   qml6 kiosk.qml -- [--output=DP-4] [--theme=tokyo] [--set-theme=NAME|default] [--hold=YYYY-MM-DD] [--picker] [--calmenu] [--shot] [--restart-hours=24]
 //
 // --theme is the installed default; --set-theme stores a panel choice (what tapping the
-// hidden top-left corner does), "default" clears it.
+// hidden top-left corner does), "default" clears it. The hidden bottom-left corner opens a
+// calendar menu whose "Refresh calendars" asks systemd for a fetch (see requestRefresh).
 //
 // QtWebEngine's V8 (through 6.11.2) never garbage-collects on its own, so the renderer grows
 // with every repaint; edge-dash.sh exposes the collector and index.html runs it every 30 s.
@@ -38,6 +39,7 @@ Window {
         if (arg("--theme")) q.push("theme=" + arg("--theme"))
         if (arg("--hold")) q.push("hold=" + arg("--hold"))
         if (args.indexOf("--picker") >= 0) q.push("picker=1")
+        if (args.indexOf("--calmenu") >= 0) q.push("calmenu=1")
         if (arg("--set-theme")) q.push("settheme=" + arg("--set-theme"))
         return Qt.resolvedUrl("index.html") + (q.length ? "?" + q.join("&") : "")
     }
@@ -86,6 +88,7 @@ Window {
         settings.localContentCanAccessFileUrls: true     // index.html reads schedule.json over XHR
         onContextMenuRequested: function(request) { request.accepted = true }
         onJavaScriptConsoleMessage: function(level, message, line, source) {
+            if (message === "edge-dash:refresh-calendars") { win.requestRefresh(); return }
             console.warn("page:", message, "(" + source.split("/").pop() + ":" + line + ")")
         }
         onLoadingChanged: function(info) {
@@ -103,6 +106,24 @@ Window {
     Timer {
         interval: restartHours * 3600 * 1000; repeat: false; running: restartHours > 0
         onTriggered: { console.warn("edge-dash: scheduled restart"); Qt.exit(75) }
+    }
+
+    // The page cannot start processes, so "Refresh calendars" in its bottom-left menu logs a
+    // marker that lands here; we touch .refresh-request and edge-schedule.path starts the
+    // fetch. Writing files from QML needs QML_XHR_ALLOW_FILE_WRITE=1 (edge-dash.sh sets it).
+    function writeFile(url, text, what, then) {
+        var x = new XMLHttpRequest()
+        x.open("PUT", url)
+        x.onreadystatechange = function() {
+            if (x.readyState !== XMLHttpRequest.DONE) return
+            var ok = x.status === 0 || x.status === 200
+            console.warn("edge-dash: " + what + (ok ? "" : " (write failed, status " + x.status + ")"))
+            if (ok && then) then()
+        }
+        x.send(text)
+    }
+    function requestRefresh() {
+        writeFile(Qt.resolvedUrl(".refresh-request"), new Date().toISOString() + "\n", "calendar refresh requested")
     }
 
     Shortcut { sequence: "Escape"; onActivated: Qt.quit() }

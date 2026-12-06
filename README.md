@@ -75,6 +75,13 @@ and refresh:
 systemctl --user start edge-schedule && journalctl --user -u edge-schedule -n 5
 ```
 
+Or tap the panel's **bottom-left corner** (another invisible 260×220 px touchpoint) for
+the calendar menu: when the feeds were last fetched (flagged *overdue* past 35 minutes),
+each calendar with its fetch status, and **Refresh calendars**, which runs the fetcher
+right away and shows the result. The page can't start processes, so the button logs a
+marker that `kiosk.qml` turns into a write to `.refresh-request`; `edge-schedule.path`
+watches that file and starts `edge-schedule.service`.
+
 `calendars.example.toml` explains where each provider hides its ICS link. Those links
 are bearer tokens, so the file is created owner-only and lives outside the repo.
 
@@ -108,7 +115,8 @@ journalctl --user -u edge-dash -u edge-schedule -f
 
 Keys while the kiosk has focus: `Esc` quit, `F5` reload, `F12` screenshot.
 Touch: hold a day for its agenda; swipe left/right to change month (tap **Today** to
-jump back); tap the top-left corner for the theme picker.
+jump back); tap the top-left corner for the theme picker, the bottom-left corner for the
+calendar menu (last update, refresh now).
 QtWebEngine up to 6.11.2 never garbage-collects its renderer, so memory grows with every
 repaint until the process dies ([QTBUG-150024](https://bugreports.qt.io/browse/QTBUG-150024),
 fixed upstream). The launcher exposes V8's collector and the page runs it every 30 seconds,
@@ -140,7 +148,7 @@ THEMES.md              how to write a theme
 kiosk.qml              fullscreen QtWebEngine window pinned to the Edge
 edge-dash.sh           launcher (qml6)
 fetch_schedule.py      ICS feeds -> schedule.json (uv script, deps inline)
-systemd/*.service|timer  templates rendered by install.sh
+systemd/*.service|timer|path  templates rendered by install.sh
 install.sh             install / --uninstall
 calendars.example.toml feed config template
 ```

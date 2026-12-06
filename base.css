@@ -69,7 +69,7 @@ body.holding #scene, body.holding #particles { opacity: var(--scene-dim); }
 #secs { font-size: 96px; font-weight: 300; color: var(--accent-2); margin-left: 28px; font-variant-numeric: tabular-nums; }
 #date { margin-top: 44px; font-size: 56px; font-weight: 400; color: var(--text-2); letter-spacing: 0.01em; }
 #date b { color: var(--accent); font-weight: 500; }
-#sub { margin-top: 10px; font-size: 32px; color: var(--muted); letter-spacing: 0.04em; }
+#sub { margin-top: 10px; font-size: 32px; color: var(--muted); letter-spacing: 0.04em
 
 /* ---- calendar ---- */
 #cal { display: flex; flex-direction: column; padding: 30px 48px 30px 20px; }
@@ -157,3 +157,28 @@ body.holding #clock { opacity: 0; }   /* the panel's right edge fades, so hide t
 #picker .tb .def { position: absolute; right: 14px; bottom: 14px; font-size: 18px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 #picker .foot { display: flex; align-items: center; justify-content: space-between; }
 #picker .hint { font-size: 22px; color: var(--muted); letter-spacing: .04em; }
+
+/* ---- hidden bottom-left touchpoint + calendar menu (shares the picker's look) ---- */
+#corner-bl { position: absolute; left: 0; bottom: 0; width: 260px; height: 220px; z-index: 4; touch-action: none; }
+#calmenu { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .55); opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+#calmenu.show { opacity: 1; pointer-events: auto; }
+#calmenu .box { width: 1100px; max-height: 660px; background: var(--bg); border: 1px solid var(--line); border-radius: 18px;
+  padding: 28px 34px; display: flex; flex-direction: column; gap: 22px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+#calmenu .head { display: flex; align-items: center; justify-content: space-between; }
+#calmenu .title { font-size: 44px; font-weight: 500; color: var(--accent); }
+#calmenu button { font: inherit; color: var(--text); background: var(--card-bg); border: 1px solid var(--line);
+  border-radius: 12px; cursor: pointer; touch-action: manipulation; font-size: 26px; padding: 12px 26px; }
+#calmenu button:disabled { opacity: .6; cursor: default; }
+#calmenu .refresh { border-color: var(--accent); }
+#calmenu .status { font-size: 28px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+#calmenu .status.stale { color: var(--accent); }
+#calmenu .list { display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+#calmenu .cal { display: grid; grid-template-columns: 22px 1fr auto; column-gap: 18px; align-items: center;
+  background: var(--card-bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 18px; }
+#calmenu .cal i { width: 22px; height: 22px; border-radius: 50%; display: block; }
+#calmenu .cal .nm { font-size: 28px; color: var(--text); }
+#calmenu .cal .st { font-size: 20px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+#calmenu .cal.bad .st { color: var(--accent); }
+#calmenu .foot { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+#calmenu .hint { font-size: 22px; color: var(--muted); letter-spacing: .04em; text-align: right; }

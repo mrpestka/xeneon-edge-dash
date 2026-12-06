@@ -1,9 +1,12 @@
 [Unit]
 Description=Refresh the Edge Dash schedule every 15 minutes
 
+# Wall-clock schedule on purpose: OnUnitActiveSec counts from the service's last run, and
+# when that reference gets lost (timer restarted, daemon-reload) the timer goes "elapsed"
+# and never fires again. A calendar spec always has a next time.
 [Timer]
-OnBootSec=2min
-OnUnitActiveSec=15min
+OnStartupSec=2min
+OnCalendar=*:0/15
 RandomizedDelaySec=60
 Persistent=true
 
